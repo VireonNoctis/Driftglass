@@ -35,7 +35,7 @@ final class EventOutputTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: missingTarget.path))
     }
 
-    func testSerializationFailureRemovesTemporaryFileWithoutPublishingOutput() throws {
+    func testInvalidEventIsRejectedBeforeTemporaryOutputIsCreated() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("driftglass-event-failure-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

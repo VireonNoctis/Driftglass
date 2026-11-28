@@ -251,6 +251,14 @@ func writeEvents(_ events: [[String: Any]], to output: URL) throws {
         ])
     }
 
+    for (index, event) in events.enumerated() {
+        guard JSONSerialization.isValidJSONObject(event) else {
+            throw NSError(domain: "DriftglassMacObserver", code: 5, userInfo: [
+                NSLocalizedDescriptionKey: "event at index \(index) is not a valid JSON object"
+            ])
+        }
+    }
+
     let temporary = parent.appendingPathComponent(".driftglass-events-\(UUID().uuidString).tmp")
     let privateMode = mode_t(S_IRUSR | S_IWUSR)
     let descriptor = temporary.path.withCString {
