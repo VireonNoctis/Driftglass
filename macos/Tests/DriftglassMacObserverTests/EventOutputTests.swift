@@ -34,4 +34,26 @@ final class EventOutputTests: XCTestCase {
         )
         XCTAssertFalse(FileManager.default.fileExists(atPath: missingTarget.path))
     }
+
+    func testSerializationFailureRemovesTemporaryFileWithoutPublishingOutput() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("driftglass-event-failure-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let output = directory.appendingPathComponent("events.jsonl")
+        let events: [[String: Any]] = [
+            ["event_id": "written-before-failure", "category": "coverage"],
+            ["event_id": "invalid", "unsupported": Date(timeIntervalSince1970: 0)]
+        ]
+
+        XCTAssertThrowsError(try writeEvents(events, to: output))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+
+        let remainingFiles = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        XCTAssertTrue(
+            remainingFiles.isEmpty,
+            "failed event serialization must remove the private temporary file"
+        )
+    }
 }
