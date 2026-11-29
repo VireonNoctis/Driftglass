@@ -13,19 +13,24 @@ struct ProcessRecord: Equatable {
 
 enum ProcessTree {
     static func scoped(_ records: [ProcessRecord], targetPID: Int32) -> [ProcessRecord] {
-        var selected: Set<Int32> = [targetPID]
-        var changed = true
+        let childrenByParent = Dictionary(grouping: records, by: \.parentPID)
+        var selectedPIDs: Set<Int32> = [targetPID]
+        var pendingPIDs = [targetPID]
+        var nextIndex = 0
 
-        while changed {
-            changed = false
-            for record in records where !selected.contains(record.pid) && selected.contains(record.parentPID) {
-                selected.insert(record.pid)
-                changed = true
+        while nextIndex < pendingPIDs.count {
+            let parentPID = pendingPIDs[nextIndex]
+            nextIndex += 1
+
+            for child in childrenByParent[parentPID] ?? [] {
+                if selectedPIDs.insert(child.pid).inserted {
+                    pendingPIDs.append(child.pid)
+                }
             }
         }
 
         return records
-            .filter { selected.contains($0.pid) }
+            .filter { selectedPIDs.contains($0.pid) }
             .sorted { ($0.pid, $0.startTimeMicroseconds) < ($1.pid, $1.startTimeMicroseconds) }
     }
 }
