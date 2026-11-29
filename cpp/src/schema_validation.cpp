@@ -115,10 +115,10 @@ void check_schema_keywords(const Json& schema, std::size_t depth) {
             }
         } else if (key == "items" || key == "additionalProperties" || key == "propertyNames"
             || key == "if" || key == "then") {
-            if (value.is_object() || value.is_boolean()) check_schema_keywords(value, depth + 1U);
-            else if (key != "additionalProperties" && key != "items") {
+            if (!value.is_object() && !value.is_boolean()) {
                 throw SchemaIssue("JSON Schema '" + key + "' must be an object or boolean");
             }
+            check_schema_keywords(value, depth + 1U);
         } else if (key == "anyOf" || key == "oneOf" || key == "allOf") {
             if (!value.is_array() || value.empty()) {
                 throw SchemaIssue("JSON Schema '" + key + "' must be a non-empty array");

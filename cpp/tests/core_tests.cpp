@@ -126,6 +126,17 @@ void test_json_schema_validation_and_custom_references() {
         driftglass::validate_json_schema(Json{{"label", "Driftglass"}, {"extra", true}}, schema);
     }, "custom schema additionalProperties=false must be enforced");
 
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"items", 7}}}}}
+        });
+    }, "malformed nested items schemas must be rejected even when the instance property is absent");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"additionalProperties", "invalid"}}}}}
+        });
+    }, "malformed nested additionalProperties schemas must be rejected even when the instance property is absent");
+
 #ifdef DRIFTGLASS_SCHEMA_SOURCE_DIR
     const auto event_schema = fs::path(DRIFTGLASS_SCHEMA_SOURCE_DIR)
         / "events" / "event-v1.schema.json";
