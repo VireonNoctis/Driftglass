@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <regex>
+#include <limits>
 #include <set>
 #include <string>
 #include <vector>
@@ -58,7 +59,10 @@ std::vector<std::string> reference_tokens(const std::string& reference) {
             ? std::string::npos : end - start);
         std::string decoded;
         for (std::size_t index = 0; index < token.size(); ++index) {
-            if (token[index] == '~' && index + 1 < token.size()) {
+            if (token[index] == '~') {
+                if (index + 1 >= token.size()) {
+                    throw SchemaIssue("invalid JSON Pointer escape in schema reference");
+                }
                 const char escaped = token[++index];
                 if (escaped == '0') decoded.push_back('~');
                 else if (escaped == '1') decoded.push_back('/');
@@ -98,7 +102,27 @@ const std::set<std::string>& supported_keywords() {
     return keywords;
 }
 
-void check_schema_keywords(const Json& schema, std::size_t depth) {
+bool nonnegative_schema_integer(const Json& value) {
+    const long double safe_limit = std::min(
+        9007199254740991.0L,
+        static_cast<long double>(std::numeric_limits<std::size_t>::max()));
+    if (value.is_number_unsigned()) {
+        return static_cast<long double>(value.get<Json::number_unsigned_t>()) <= safe_limit;
+    }
+    if (value.is_number_integer()) {
+        const auto number = value.get<Json::number_integer_t>();
+        return number >= 0 && static_cast<long double>(number) <= safe_limit;
+    }
+    if (value.is_number_float()) {
+        const double number = value.get<double>();
+        return std::isfinite(number) && number >= 0.0
+            && std::floor(number) == number
+            && static_cast<long double>(number) <= safe_limit;
+    }
+    return false;
+}
+
+void check_schema_keywords(const Json& schema, std::size_t depth, const Json& root) {
     if (depth > 128U) throw SchemaIssue("JSON Schema nesting exceeds the supported limit");
     if (schema.is_boolean()) return;
     if (!schema.is_object()) throw SchemaIssue("a JSON Schema must be an object or boolean");
@@ -107,24 +131,117 @@ void check_schema_keywords(const Json& schema, std::size_t depth) {
         if (!supported_keywords().contains(it.key())) {
             throw SchemaIssue("unsupported JSON Schema keyword '" + it.key() + "'");
         }
+    }
+
+    for (const auto* keyword : {"$schema", "$id", "title", "description", "$comment", "$ref",
+                                "pattern", "format"}) {
+        if (schema.contains(keyword) && !schema.at(keyword).is_string()) {
+            throw SchemaIssue("JSON Schema '" + std::string(keyword) + "' must be a string");
+        }
+    }
+    for (const auto* keyword : {"deprecated", "readOnly", "writeOnly", "uniqueItems"}) {
+        if (schema.contains(keyword) && !schema.at(keyword).is_boolean()) {
+            throw SchemaIssue("JSON Schema '" + std::string(keyword) + "' must be a boolean");
+        }
+    }
+    for (const auto* keyword : {"minLength", "maxLength", "minItems", "maxItems",
+                                "minProperties", "maxProperties"}) {
+        if (schema.contains(keyword) && !nonnegative_schema_integer(schema.at(keyword))) {
+            throw SchemaIssue("JSON Schema '" + std::string(keyword)
+                              + "' must be a non-negative safe integer");
+        }
+    }
+    for (const auto* keyword : {"minimum", "maximum"}) {
+        if (schema.contains(keyword)
+            && (!schema.at(keyword).is_number()
+                || !std::isfinite(schema.at(keyword).get<double>()))) {
+            throw SchemaIssue("JSON Schema '" + std::string(keyword) + "' must be a finite number");
+        }
+    }
+
+    if (schema.contains("type")) {
+        static const std::set<std::string> types{
+            "object", "array", "string", "boolean", "null", "integer", "number"
+        };
+        const auto validate_type_name = [&](const Json& value) {
+            if (!value.is_string()) {
+                throw SchemaIssue("JSON Schema type entries must be strings");
+            }
+            const auto name = value.get<std::string>();
+            if (!types.contains(name)) {
+                throw SchemaIssue("unsupported JSON Schema type '" + name + "'");
+            }
+            return name;
+        };
+        const auto& type = schema.at("type");
+        if (type.is_string()) {
+            (void)validate_type_name(type);
+        } else if (type.is_array() && !type.empty()) {
+            std::set<std::string> seen_types;
+            for (const auto& item : type) {
+                if (!seen_types.insert(validate_type_name(item)).second) {
+                    throw SchemaIssue("JSON Schema type arrays must not contain duplicates");
+                }
+            }
+        } else {
+            throw SchemaIssue("JSON Schema type must be a string or non-empty array");
+        }
+    }
+
+    if (schema.contains("enum")
+        && (!schema.at("enum").is_array() || schema.at("enum").empty())) {
+        throw SchemaIssue("JSON Schema enum must be a non-empty array");
+    }
+    if (schema.contains("required")) {
+        const auto& required = schema.at("required");
+        if (!required.is_array()) throw SchemaIssue("JSON Schema required must be an array");
+        std::set<std::string> names;
+        for (const auto& name : required) {
+            if (!name.is_string()) throw SchemaIssue("JSON Schema required entries must be strings");
+            if (!names.insert(name.get<std::string>()).second) {
+                throw SchemaIssue("JSON Schema required entries must be unique");
+            }
+        }
+    }
+
+    if (schema.contains("$ref")) {
+        const auto& target = resolve_reference(root, schema.at("$ref").get<std::string>());
+        if (!target.is_object() && !target.is_boolean()) {
+            throw SchemaIssue("JSON Schema reference target must be an object or boolean schema");
+        }
+    }
+    if (schema.contains("format") && schema.at("format") != "date-time") {
+        throw SchemaIssue("unsupported JSON Schema format '" + schema.at("format").get<std::string>() + "'");
+    }
+    if (schema.contains("pattern")) {
+        const auto pattern = schema.at("pattern").get<std::string>();
+        if (pattern.size() > 1024U) throw SchemaIssue("JSON Schema pattern exceeds the 1024-character limit");
+        try {
+            (void)std::regex(pattern);
+        } catch (const std::regex_error&) {
+            throw SchemaIssue("JSON Schema pattern is not a valid regular expression");
+        }
+    }
+
+    for (auto it = schema.begin(); it != schema.end(); ++it) {
         const auto& key = it.key();
         const auto& value = it.value();
         if (key == "$defs" || key == "properties") {
             if (!value.is_object()) throw SchemaIssue("JSON Schema '" + key + "' must be an object");
             for (auto child = value.begin(); child != value.end(); ++child) {
-                check_schema_keywords(child.value(), depth + 1U);
+                check_schema_keywords(child.value(), depth + 1U, root);
             }
         } else if (key == "items" || key == "additionalProperties" || key == "propertyNames"
             || key == "if" || key == "then") {
             if (!value.is_object() && !value.is_boolean()) {
                 throw SchemaIssue("JSON Schema '" + key + "' must be an object or boolean");
             }
-            check_schema_keywords(value, depth + 1U);
+            check_schema_keywords(value, depth + 1U, root);
         } else if (key == "anyOf" || key == "oneOf" || key == "allOf") {
             if (!value.is_array() || value.empty()) {
                 throw SchemaIssue("JSON Schema '" + key + "' must be a non-empty array");
             }
-            for (const auto& child : value) check_schema_keywords(child, depth + 1U);
+            for (const auto& child : value) check_schema_keywords(child, depth + 1U, root);
         }
     }
 }
@@ -320,7 +437,7 @@ void validate_node(const Json& instance, const Json& schema, const Json& root,
 
 void validate_json_schema(const Json& instance, const Json& schema) {
     try {
-        check_schema_keywords(schema, 0U);
+        check_schema_keywords(schema, 0U, schema);
         validate_node(instance, schema, schema, "$", 0U);
     } catch (const SchemaIssue& error) {
         throw Error(std::string("JSON Schema validation failed: ") + error.what());

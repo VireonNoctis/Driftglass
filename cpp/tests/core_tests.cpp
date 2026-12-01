@@ -173,6 +173,47 @@ void test_json_schema_validation_and_custom_references() {
         });
     }, "malformed nested additionalProperties schemas must be rejected even when the instance property is absent");
 
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{{"uniqueItems", "true"}});
+    }, "invalid keyword value types must fail even when the instance has another JSON type");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::array(), Json{{"required", "label"}});
+    }, "required must be validated even when the instance is not an object");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{{"minimum", "not-a-number"}});
+    }, "numeric schema bounds must be finite JSON numbers before instance evaluation");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"type", "telemetry_unknown"}}}}}
+        });
+    }, "unsupported type names must fail inside unused property schemas");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"pattern", "["}}}}}
+        });
+    }, "invalid regular expressions must fail inside unused property schemas");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"format", "email"}}}}}
+        });
+    }, "unsupported formats must not be silently ignored");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"$ref", "#/$defs/missing"}}}}}
+        });
+    }, "unresolved local references must fail even when the instance property is absent");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"$defs", {{"bad~", {{"type", "string"}}}}},
+            {"properties", {{"unused", {{"$ref", "#/$defs/bad~"}}}}}
+        });
+    }, "trailing JSON Pointer escapes must be rejected");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json{{"label", "present"}}, Json{
+            {"required", {"label", "label"}}
+        });
+    }, "duplicate required property names must be rejected as a malformed schema");
+
 #ifdef DRIFTGLASS_SCHEMA_SOURCE_DIR
     const auto event_schema = fs::path(DRIFTGLASS_SCHEMA_SOURCE_DIR)
         / "events" / "event-v1.schema.json";
