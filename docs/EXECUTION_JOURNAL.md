@@ -19,3 +19,19 @@ This file records verified engineering work on the existing Driftglass pull requ
 - Changed schema-shape validation to reject those unsupported value types before instance evaluation; added regressions for both malformed nested keywords and recorded the contract in the validation matrix.
 - A Linux Swift compiler smoke test of the new macOS `ProcessTree.scoped` implementation passed for an 8,192-entry reverse-ordered chain. This is a focused algorithm smoke test, not the macOS package/XCTest suite.
 - Current native C++/Swift GitHub Actions evidence remains unavailable for the PR head; no C++ build or full Swift package test is claimed.
+
+
+## 2026-12-01 — Report validation parity and current-head verification
+
+- The read-only viewer accepted a per-run coverage snapshot with an empty `event_sources` array, while the native report validator rejects it. The viewer now rejects the same malformed shape; a regression test covers the exact mismatch.
+- Removed the unused capture-event constant (the actual bounded event-stream limit is enforced in `core.cpp`), made UTF-8 byte conversion explicit, and marked the Darwin-only cleanup parameter `maybe_unused`. This removed the current C++ compiler warnings without changing capture semantics.
+- Added branch-scoped push triggers for the existing macOS observer PR branch and manual workflow-dispatch support to the CI/native workflows; repository health also watches the branch. This ensures GitHub API updates to this existing PR receive current-head validation.
+- Commits: `207520829fb5a692c20ab300d143f75cadeed87d` (viewer/native validation parity), `26802d3cb51eb7bd0742876a7767c82f7313031a` (branch CI triggers and validation matrix), `78152ceaf9e640568c893957f00cca9faf8f43d4` (C++ warning cleanup).
+- Verification on source head `78152ceaf9e640568c893957f00cca9faf8f43d4`:
+  - [CI run 46612852965](https://github.com/VireonNoctis/Driftglass/actions/runs/46612852965) passed: 77 web tests, Svelte checks/build, Linux C++/Rust observer tests on Ubuntu 22.04 and 24.04, paired-capture integration and reproducible-release comparison.
+  - [Native run 46612852938](https://github.com/VireonNoctis/Driftglass/actions/runs/46612852938) passed: 5 Swift observer tests, 3 macOS C++ tests, live macOS capture of 17 events, Linux C++ tests and observer capture.
+  - [Repository health run 46612853001](https://github.com/VireonNoctis/Driftglass/actions/runs/46612853001) passed.
+  - The current macOS and Linux C++ build logs contain no C++ source warnings from the previous head. GitHub Actions performed the verification; no local build was run in this environment.
+- Platform capability remains bounded: Linux process/socket metadata sampling and experimental macOS libproc process sampling. This does not establish file, packet, DNS, persistence, Endpoint Security or comprehensive monitoring.
+
+**Next:** continue the full report-integrity, redaction, repeat-analysis and SQLite audit; then complete the viewer's remaining import/error-state and accessibility review.
