@@ -44,3 +44,15 @@ This file records verified engineering work on the existing Driftglass pull requ
 - Added native regression cases for the accepted nesting boundary, over-depth input, over-budget token streams, exact integer boundaries, negative unsafe integers and exponent overflow. Updated the validation matrix to state the shared native/browser limits.
 - Verification status: current-head GitHub Actions is pending for this commit. No local C++/Rust/Swift/Svelte toolchain or PostgreSQL service is available in this repository session; do not treat source inspection as a passing build.
 - Next: inspect the new current-head native, web, and repository-health workflow results, then continue the report-integrity, redaction, repeat-analysis and SQLite audit.
+
+
+### 2026-12-01 — Native schema contract preflight
+
+- Extended custom-schema validation beyond nested `items` and `additionalProperties` shape checks. Keyword types, supported type names, required-name uniqueness, finite numeric bounds, safe non-negative size bounds, date-time-only format support, local reference targets and JSON Pointer escapes are now checked before instance evaluation, including unused branches.
+- Restricted custom `pattern` values to anchored expressions of at most 256 characters with one quantifier and no grouping, alternation or escapes. This keeps the supported subset aligned with the checked-in contracts and avoids unbounded backtracking constructs.
+- Added native regressions for invalid keyword types, invalid `required`, malformed numeric bounds, unknown nested types, malformed/unsupported patterns, unresolved references, malformed pointer escapes and duplicate required names. Updated the architecture and validation matrix.
+- Commits: `964d05c9d3da8fd5174401fbe863406dcaa91c61` (schema keyword preflight), `1cd4fcc7f485a6bad82a05107704dfbdda0bd2f1` (bounded patterns), `0dbb96a5032cbd928b8b8e196317dc1b5f054e37` (anchored pattern subset), `b105cd114555f80c5457ab76c3f8bb0c29210165` (unanchored-pattern regression).
+- Verification: GitHub Actions for exact source head `b105cd114555f80c5457ab76c3f8bb0c29210165` queued as CI run [46622226871](https://github.com/VireonNoctis/Driftglass/actions/runs/46622226871), native run [46622226916](https://github.com/VireonNoctis/Driftglass/actions/runs/46622226916) and repository-health run [46622227149](https://github.com/VireonNoctis/Driftglass/actions/runs/46622227149). No local C++ build or test run is claimed.
+- The collector boundary remains unchanged: Linux process/socket metadata polling and experimental macOS process-only sampling; no file, packet, DNS, persistence or comprehensive event monitoring is implied.
+
+**Next:** inspect exact-head Actions results, then continue the report-integrity, repeat-analysis, SQLite and viewer accessibility audit.
