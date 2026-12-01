@@ -89,7 +89,8 @@ function isCoverageSource(value) {
 /** @param {unknown} value @returns {boolean} */
 function isRunCoverage(value) {
   if (!isRecord(value) ||
-      !Array.isArray(value.event_sources) || !value.event_sources.every(isCoverageSource) ||
+      !Array.isArray(value.event_sources) || value.event_sources.length === 0 ||
+      !value.event_sources.every(isCoverageSource) ||
       !Array.isArray(value.unavailable_categories) ||
       !value.unavailable_categories.every(category => COVERAGE_CATEGORIES.includes(category)) ||
       new Set(value.unavailable_categories).size !== value.unavailable_categories.length ||
