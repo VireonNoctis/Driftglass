@@ -96,6 +96,42 @@ void test_strict_json() {
                  "duplicate JSON object keys must be rejected");
     const auto value = driftglass::parse_json_strict(R"({"a":{"b":1},"c":[true,null]})");
     expect(value.at("a").at("b") == 1, "valid nested JSON should parse");
+
+    const auto safe_integer = driftglass::parse_json_strict(R"({"value":9007199254740991})");
+    expect(safe_integer.at("value") == 9007199254740991LL,
+           "the largest cross-runtime exact integer must remain accepted");
+    expect_error([] {
+        (void)driftglass::parse_json_strict(R"({"value":9007199254740992})");
+    }, "integer tokens beyond JavaScript's exact range must be rejected before conversion");
+    expect_error([] {
+        (void)driftglass::parse_json_strict(R"({"value":-9007199254740992})");
+    }, "negative integer tokens beyond JavaScript's exact range must be rejected");
+    expect_error([] {
+        (void)driftglass::parse_json_strict(R"({"value":1e400})");
+    }, "overflowed exponent values must not enter the report model");
+
+    std::string at_depth_limit;
+    for (int depth = 0; depth < 128; ++depth) at_depth_limit.push_back('[');
+    at_depth_limit.push_back('0');
+    for (int depth = 0; depth < 128; ++depth) at_depth_limit.push_back(']');
+    (void)driftglass::parse_json_strict(at_depth_limit);
+
+    std::string too_deep;
+    for (int depth = 0; depth < 129; ++depth) too_deep.push_back('[');
+    too_deep.push_back('0');
+    for (int depth = 0; depth < 129; ++depth) too_deep.push_back(']');
+    expect_error([&] { (void)driftglass::parse_json_strict(too_deep); },
+                 "JSON nesting beyond 128 containers must be rejected during parsing");
+
+    std::string too_many_tokens = "[";
+    too_many_tokens.reserve(2U + 5U * 499999U);
+    for (std::size_t index = 0; index < 499999U; ++index) {
+        if (index > 0U) too_many_tokens.push_back(',');
+        too_many_tokens += "null";
+    }
+    too_many_tokens.push_back(']');
+    expect_error([&] { (void)driftglass::parse_json_strict(too_many_tokens); },
+                 "JSON beyond the 500000-token budget must be rejected during parsing");
 }
 
 void test_event_validation() {
@@ -325,6 +361,29 @@ void test_report_redaction_is_deterministic_and_preserves_source() {
                  "redaction without any category must fail");
 }
 
+
+void test_network_redaction_hides_uri_authorities_and_ipv6() {
+    const auto base_manifest = manifest("redact-base", "baseline", "1.0", std::string(64, 'a'));
+    const auto candidate_manifest = manifest("redact-candidate", "candidate", "2.0", std::string(64, 'b'));
+    auto before = event("redact-before", "198.51.100.10", 53000, 12345);
+    auto after = event("redact-after", "198.51.100.11", 54000, 67890);
+    before["resource"]["identifier"] = "https://alice:secret@example.com:8443/path";
+    after["resource"]["identifier"] = "https://bob:token@[2001:db8::1]:9443/path";
+
+    const auto report = driftglass::compare_loaded_runs(
+        base_manifest, candidate_manifest, {before}, {after});
+    const auto redacted = driftglass::redact_report(report, false, true, false);
+    const auto serialized = driftglass::canonical_json(redacted);
+
+    for (const auto& sensitive : {
+             "alice", "secret", "example.com", "8443",
+             "bob", "token", "2001:db8::1", "9443"}) {
+        expect(serialized.find(sensitive) == std::string::npos,
+               std::string("network redaction must not expose URI authority component: ") + sensitive);
+    }
+    expect(serialized.find("[REDACTED_HOST_") != std::string::npos,
+           "network URI authorities should be replaced with stable host tokens");
+}
 
 void test_sqlite_history_is_transactional_idempotent_and_explicit() {
     const auto directory = fs::temp_directory_path()
@@ -615,6 +674,7 @@ int main() {
         run_test("digest_and_status_string_types", test_digest_and_status_fields_require_strings);
         run_test("report_repeat_integrity", test_report_validation_repeat_analysis_and_integrity);
         run_test("report_redaction", test_report_redaction_is_deterministic_and_preserves_source);
+        run_test("network_uri_redaction", test_network_redaction_hides_uri_authorities_and_ipv6);
         run_test("sqlite_history", test_sqlite_history_is_transactional_idempotent_and_explicit);
         run_test("html_report", test_html_report_is_standalone_and_escapes_untrusted_content);
 #if defined(__APPLE__) || defined(__linux__)

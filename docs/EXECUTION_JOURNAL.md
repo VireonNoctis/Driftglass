@@ -35,3 +35,12 @@ This file records verified engineering work on the existing Driftglass pull requ
 - Platform capability remains bounded: Linux process/socket metadata sampling and experimental macOS libproc process sampling. This does not establish file, packet, DNS, persistence, Endpoint Security or comprehensive monitoring.
 
 **Next:** continue the full report-integrity, redaction, repeat-analysis and SQLite audit; then complete the viewer's remaining import/error-state and accessibility review.
+
+
+### 2026-12-01 — Native JSON resource-boundary hardening and base reconciliation
+
+- Reconciled the existing macOS observer PR branch with the latest two commits on `main`, preserving the URI-authority/IPv6 redaction fix and restricted-procfs permission tests and documentation. This is a branch-level base reconciliation; PR #50 remains open and unmerged.
+- Hardened the native JSON parser before schema validation: 128-container nesting and 500,000 lexical-token budgets, duplicate-key rejection, unsafe integer-form rejection outside the cross-runtime exact range, and iterative non-finite-number rejection. Aligned the browser import nesting budget with the native contract.
+- Added native regression cases for the accepted nesting boundary, over-depth input, over-budget token streams, exact integer boundaries, negative unsafe integers and exponent overflow. Updated the validation matrix to state the shared native/browser limits.
+- Verification status: current-head GitHub Actions is pending for this commit. No local C++/Rust/Swift/Svelte toolchain or PostgreSQL service is available in this repository session; do not treat source inspection as a passing build.
+- Next: inspect the new current-head native, web, and repository-health workflow results, then continue the report-integrity, redaction, repeat-analysis and SQLite audit.

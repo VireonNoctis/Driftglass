@@ -176,7 +176,7 @@ export function hasUnsafeIntegerJsonNumber(source) {
 }
 
 /** Upper bound for nesting in user-selected browser imports. */
-export const MAX_JSON_NESTING_DEPTH = 256;
+export const MAX_JSON_NESTING_DEPTH = 128;
 
 /**
  * Reject excessively nested JSON before UI helpers recursively serialize evidence.
