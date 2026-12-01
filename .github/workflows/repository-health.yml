@@ -2,7 +2,7 @@ name: Repository health
 
 on:
   push:
-    branches: [main]
+    branches: [main, test/macos-event-output-cleanup-2026-11-28]
   pull_request:
     branches: [main]
   schedule:
