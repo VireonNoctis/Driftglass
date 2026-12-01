@@ -39,7 +39,6 @@ namespace {
 constexpr std::uint32_t kMaximumDuration = 3600;
 constexpr std::uint32_t kMinimumInterval = 100;
 constexpr std::uint32_t kMaximumInterval = 10000;
-constexpr std::size_t kMaximumCaptureEvents = 250000;
 
 std::string timestamp_now() {
     const auto now = std::chrono::system_clock::now();
@@ -240,7 +239,7 @@ ObserverResult run_observer(const CaptureOptions& options,
         if (!cleanup_error.empty()) cleanup_error += "; ";
         cleanup_error += message;
     };
-    const auto terminate_group = [&](std::chrono::milliseconds grace, bool leader_exited) {
+    const auto terminate_group = [&](std::chrono::milliseconds grace, [[maybe_unused]] bool leader_exited) {
         if (!dedicated_process_group) {
             append_cleanup_error("observer did not enter its dedicated process group (pid "
                 + std::to_string(child) + ", observed pgid " + std::to_string(observed_process_group) + ")");

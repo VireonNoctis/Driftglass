@@ -22,7 +22,8 @@ std::string child_path(const std::string& parent, const std::string& child) {
 
 std::size_t utf8_length(const std::string& value) {
     std::size_t length = 0;
-    for (const unsigned char byte : value) {
+    for (const char raw_byte : value) {
+        const auto byte = static_cast<unsigned char>(raw_byte);
         if ((byte & 0xc0U) != 0x80U) ++length;
     }
     return length;
