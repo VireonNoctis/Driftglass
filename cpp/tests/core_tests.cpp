@@ -194,6 +194,11 @@ void test_json_schema_validation_and_custom_references() {
     }, "invalid regular expressions must fail inside unused property schemas");
     expect_error([&] {
         driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"pattern", "^(a+)+$"}}}}}
+        });
+    }, "nested repetition and grouping must be rejected before regex evaluation");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
             {"properties", {{"unused", {{"format", "email"}}}}}
         });
     }, "unsupported formats must not be silently ignored");

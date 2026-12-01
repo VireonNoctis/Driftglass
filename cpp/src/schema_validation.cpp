@@ -102,6 +102,64 @@ const std::set<std::string>& supported_keywords() {
     return keywords;
 }
 
+bool bounded_schema_pattern(const std::string& pattern) {
+    bool in_character_class = false;
+    bool previous_atom = false;
+    std::size_t repetition_count = 0U;
+
+    for (std::size_t index = 0; index < pattern.size(); ++index) {
+        const char value = pattern[index];
+        if (in_character_class) {
+            if (value == '[') return false;
+            if (value == ']') {
+                in_character_class = false;
+                previous_atom = true;
+            }
+            continue;
+        }
+
+        if (value == '[') {
+            in_character_class = true;
+            previous_atom = false;
+        } else if (value == ']') {
+            return false;
+        } else if (value == '(' || value == ')' || value == '|' || value == '\\') {
+            return false;
+        } else if (value == '*' || value == '+' || value == '?') {
+            if (!previous_atom || ++repetition_count > 1U) return false;
+            previous_atom = false;
+        } else if (value == '{') {
+            if (!previous_atom || ++repetition_count > 1U) return false;
+            const auto closing = pattern.find('}', index + 1U);
+            if (closing == std::string::npos) return false;
+            bool has_digit = false;
+            bool comma_seen = false;
+            for (std::size_t part = index + 1U; part < closing; ++part) {
+                if (pattern[part] >= '0' && pattern[part] <= '9') {
+                    has_digit = true;
+                } else if (pattern[part] == ',' && !comma_seen) {
+                    comma_seen = true;
+                } else {
+                    return false;
+                }
+            }
+            if (!has_digit) return false;
+            index = closing;
+            previous_atom = false;
+        } else if (value == '^') {
+            if (index != 0U) return false;
+            previous_atom = false;
+        } else if (value == '$') {
+            if (index + 1U != pattern.size()) return false;
+            previous_atom = false;
+        } else {
+            previous_atom = true;
+        }
+    }
+
+    return !in_character_class;
+}
+
 bool nonnegative_schema_integer(const Json& value) {
     const long double safe_limit = std::min(
         9007199254740991.0L,
@@ -215,7 +273,10 @@ void check_schema_keywords(const Json& schema, std::size_t depth, const Json& ro
     }
     if (schema.contains("pattern")) {
         const auto pattern = schema.at("pattern").get<std::string>();
-        if (pattern.size() > 1024U) throw SchemaIssue("JSON Schema pattern exceeds the 1024-character limit");
+        if (pattern.size() > 256U) throw SchemaIssue("JSON Schema pattern exceeds the 256-character limit");
+        if (!bounded_schema_pattern(pattern)) {
+            throw SchemaIssue("JSON Schema pattern uses constructs outside the bounded regular-expression subset");
+        }
         try {
             (void)std::regex(pattern);
         } catch (const std::regex_error&) {
