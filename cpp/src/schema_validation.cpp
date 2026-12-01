@@ -103,6 +103,8 @@ const std::set<std::string>& supported_keywords() {
 }
 
 bool bounded_schema_pattern(const std::string& pattern) {
+    if (pattern.size() < 2U || pattern.front() != '^' || pattern.back() != '$') return false;
+
     bool in_character_class = false;
     bool previous_atom = false;
     std::size_t repetition_count = 0U;
