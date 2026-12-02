@@ -66,3 +66,12 @@ This file records verified engineering work on the existing Driftglass pull requ
 - No collector scope, permission model, report format or output overwrite behavior was expanded.
 
 **Next:** continue the report-integrity, redaction, repeat-analysis and SQLite audit; verify the new current-head CI and inspect the viewer's remaining import/error-state and accessibility contracts.
+
+
+## Verification update — 2026-12-02
+
+- Implementation commit: `5f50f1e3f1ef6c3e6188d69bc18b581079055270` (`fix(capture): sync published manifest directory`).
+- Current-head CI run [46848135246](https://github.com/VireonNoctis/Driftglass/actions/runs/46848135246) completed successfully: reproducible-release, native Linux 22.04 and 24.04 builds/tests, and the Svelte web tests/check/build all passed.
+- Repository-health run [46848135247](https://github.com/VireonNoctis/Driftglass/actions/runs/46848135247) completed successfully.
+- Native C++/macOS run [46848135191](https://github.com/VireonNoctis/Driftglass/actions/runs/46848135191) has a successful `cpp-core` job (C++20 build, C++ core tests, Linux observer build and C++ coordinator capture); the `macos-observer` job remains queued. macOS Swift verification is therefore still pending.
+- No local build or test run is claimed.
