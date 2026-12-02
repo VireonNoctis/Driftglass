@@ -81,3 +81,12 @@ This file records verified engineering work on the existing Driftglass pull requ
 - A repository-wide platform-claim spot check found a second stale statement in the README's older platform-strategy table: it still described macOS as a future research target and implied Linux file-activity sources.
 - Replaced that planning table with the actual current capability matrix: experimental Linux process/socket metadata, experimental macOS process-only sampling through the explicit C++ coordinator, and unimplemented Windows/other collectors. Updated the platform validation note so macOS remains experimental without denying the tested coordinator integration.
 - Source behavior and collector scope are unchanged. This documentation correction is separate from the manifest-durability implementation commit `5f50f1e3f1ef6c3e6188d69bc18b581079055270`.
+
+
+## 2026-12-02 — Existing SQLite history permission hardening
+
+- The SQLite store created new history files with owner-only permissions but left broader permissions intact on an existing database. Because stored reports remain unredacted and can contain sensitive paths, hosts and process metadata, this left an avoidable local disclosure gap when an existing file was reused.
+- On POSIX, the store now opens the validated regular file without following symlinks, verifies its device/inode against the path inspected earlier, and applies owner read/write permissions before SQLite opens it. The descriptor remains scoped through SQLite open and the existing post-open identity check. Windows continues to use the file's ACL.
+- Added a regression that deliberately broadens an existing history file to owner/group/other read, reopens it through the store, verifies group/other access is removed, and confirms the stored report remains readable.
+- Updated the SQLite storage contract. No report format, schema, collector behavior or retention semantics changed.
+- Verification: implementation is committed to the existing PR branch; current-head GitHub Actions must pass before this change is marked VERIFIED. No local C++ build is claimed in this environment.

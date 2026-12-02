@@ -447,6 +447,17 @@ void test_sqlite_history_is_transactional_idempotent_and_explicit() {
 
     expect(driftglass::save_report(database, report) == id, "history save must return the report ID");
     expect(driftglass::save_report(database, report) == id, "saving identical content must be idempotent");
+#ifndef _WIN32
+    fs::permissions(database,
+                    fs::perms::owner_read | fs::perms::owner_write
+                        | fs::perms::group_read | fs::perms::others_read,
+                    fs::perm_options::replace);
+    const auto secured_rows = driftglass::list_reports(database);
+    const auto secured_permissions = fs::status(database).permissions();
+    expect((secured_permissions & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none,
+           "opening an existing history database must remove group and other access");
+    expect(secured_rows.size() == 1, "permission hardening must preserve existing history");
+#endif
     const auto rows = driftglass::list_reports(database);
     expect(rows.size() == 1, "idempotent save must not duplicate history rows");
     expect(rows.at(0).at("report_id") == id, "history list must return the stored report");

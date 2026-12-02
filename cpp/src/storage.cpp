@@ -31,6 +31,19 @@ void check_sql(sqlite3* db, int code, const std::string& action) {
     if (code != SQLITE_OK && code != SQLITE_DONE && code != SQLITE_ROW) sql_error(db, action);
 }
 
+#ifndef _WIN32
+class ScopedFileDescriptor {
+public:
+    explicit ScopedFileDescriptor(int descriptor) noexcept : descriptor_(descriptor) {}
+    ~ScopedFileDescriptor() { if (descriptor_ >= 0) ::close(descriptor_); }
+    ScopedFileDescriptor(const ScopedFileDescriptor&) = delete;
+    ScopedFileDescriptor& operator=(const ScopedFileDescriptor&) = delete;
+    int get() const noexcept { return descriptor_; }
+private:
+    int descriptor_{-1};
+};
+#endif
+
 class Statement {
 public:
     Statement(sqlite3* db, const char* sql) : db_(db) {
@@ -121,6 +134,30 @@ public:
             had_file_ = true;
         } else {
             throw Error("could not inspect history database path");
+        }
+#endif
+
+#ifndef _WIN32
+        int permission_flags = O_RDONLY;
+#ifdef O_CLOEXEC
+        permission_flags |= O_CLOEXEC;
+#endif
+#ifdef O_NOFOLLOW
+        permission_flags |= O_NOFOLLOW;
+#endif
+        ScopedFileDescriptor permission_file(::open(path_.c_str(), permission_flags));
+        if (permission_file.get() < 0) {
+            throw Error("could not open history database to secure its permissions");
+        }
+        struct stat secured_status {};
+        if (::fstat(permission_file.get(), &secured_status) != 0
+            || !S_ISREG(secured_status.st_mode)
+            || secured_status.st_dev != before_device_
+            || secured_status.st_ino != before_inode_) {
+            throw Error("history database path changed before its permissions could be secured");
+        }
+        if (::fchmod(permission_file.get(), S_IRUSR | S_IWUSR) != 0) {
+            throw Error("could not restrict history database permissions to its owner");
         }
 #endif
 
