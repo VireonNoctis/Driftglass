@@ -56,3 +56,13 @@ This file records verified engineering work on the existing Driftglass pull requ
 - The collector boundary remains unchanged: Linux process/socket metadata polling and experimental macOS process-only sampling; no file, packet, DNS, persistence or comprehensive event monitoring is implied.
 
 **Next:** inspect exact-head Actions results, then continue the report-integrity, repeat-analysis, SQLite and viewer accessibility audit.
+
+## 2026-12-02 — Manifest durability and platform capability alignment
+
+- Reverified PR #50 is open and unmerged on `test/macos-event-output-cleanup-2026-11-28`, targeting `main`, at source head `249c99673b1aacd5d820f20934654739b5dafbc9`.
+- Hardened manifest publication: the temporary file remains private, its contents are synced before publication, the destination is linked without replacement, and the parent directory is synced after publication and after temporary-link cleanup. Descriptor ownership is scoped, and a failed `close` is not retried against a potentially reused descriptor.
+- Corrected the platform matrix: the experimental Swift/libproc process sampler is explicitly invocable through the C++ capture coordinator. This remains process-only experimental sampling, not Endpoint Security or comprehensive macOS monitoring.
+- Existing native capture-coordinator regression tests exercise successful and incomplete manifest publication. Current-head CI on the pre-change head passed: CI run [46622389493](https://github.com/VireonNoctis/Driftglass/actions/runs/46622389493), repository-health run [46622389519](https://github.com/VireonNoctis/Driftglass/actions/runs/46622389519), and native run [46622389873](https://github.com/VireonNoctis/Driftglass/actions/runs/46622389873). The new commit still requires its own Actions verification; no local native build is claimed.
+- No collector scope, permission model, report format or output overwrite behavior was expanded.
+
+**Next:** continue the report-integrity, redaction, repeat-analysis and SQLite audit; verify the new current-head CI and inspect the viewer's remaining import/error-state and accessibility contracts.
