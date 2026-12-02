@@ -75,3 +75,9 @@ This file records verified engineering work on the existing Driftglass pull requ
 - Repository-health run [46848135247](https://github.com/VireonNoctis/Driftglass/actions/runs/46848135247) completed successfully.
 - Native C++/macOS run [46848135191](https://github.com/VireonNoctis/Driftglass/actions/runs/46848135191) has a successful `cpp-core` job (C++20 build, C++ core tests, Linux observer build and C++ coordinator capture); the `macos-observer` job remains queued. macOS Swift verification is therefore still pending.
 - No local build or test run is claimed.
+
+## Documentation consistency follow-up — 2026-12-02
+
+- A repository-wide platform-claim spot check found a second stale statement in the README's older platform-strategy table: it still described macOS as a future research target and implied Linux file-activity sources.
+- Replaced that planning table with the actual current capability matrix: experimental Linux process/socket metadata, experimental macOS process-only sampling through the explicit C++ coordinator, and unimplemented Windows/other collectors. Updated the platform validation note so macOS remains experimental without denying the tested coordinator integration.
+- Source behavior and collector scope are unchanged. This documentation correction is separate from the manifest-durability implementation commit `5f50f1e3f1ef6c3e6188d69bc18b581079055270`.
