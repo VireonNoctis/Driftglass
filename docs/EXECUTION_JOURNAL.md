@@ -90,3 +90,13 @@ This file records verified engineering work on the existing Driftglass pull requ
 - Added a regression that deliberately broadens an existing history file to owner/group/other read, reopens it through the store, verifies group/other access is removed, and confirms the stored report remains readable.
 - Updated the SQLite storage contract. No report format, schema, collector behavior or retention semantics changed.
 - Verification: exact-head native run [46851633106](https://github.com/VireonNoctis/Driftglass/actions/runs/46851633106) passed the C++ core build/tests on Linux and macOS, Rust observer tests/build, Linux coordinator capture, Swift process-tree/event-output tests, macOS observer build and Swift/C++ coordinator capture. CI run [46851633162](https://github.com/VireonNoctis/Driftglass/actions/runs/46851633162) passed reproducible-release, Linux 22.04 and 24.04 native tests, and Svelte npm tests/check/build. Repository-health run [46851633202](https://github.com/VireonNoctis/Driftglass/actions/runs/46851633202) passed. The new history-permission regression is included in the C++ core tests. No local build is claimed.
+
+
+## 2026-12-04 — SQLite final-component symlink hardening
+
+- Follow-up review found a pathname race: the POSIX descriptor check rejects symlinks before SQLite opens the database, but SQLite performs its own later pathname open. The post-open inode check detects a replacement only after SQLite has attempted to open it.
+- When the SQLite headers expose `SQLITE_OPEN_NOFOLLOW`, the store now passes that flag to `sqlite3_open_v2` as well. This makes SQLite reject a final-component symlink at its own open boundary, complementing the descriptor identity checks. Older SQLite headers retain the existing pre/post checks; this conditional compatibility path is not a claim that older libraries close the same race.
+- Commit: `a6d54d34fd086ef9f5e065f91f790e7cc8e4791f`.
+- Verification: implementation committed to the existing PR branch. Exact-head GitHub Actions was triggered by the push and must be inspected before this change is marked VERIFIED. No local C++ build is claimed.
+- Next: inspect exact-head CI, and add/retain a focused regression for the SQLite symlink-open contract where the supported SQLite API permits deterministic verification.
+
