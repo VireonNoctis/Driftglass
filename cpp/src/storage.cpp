@@ -161,7 +161,12 @@ public:
         }
 #endif
 
-        const int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX;
+        int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX;
+#ifdef SQLITE_OPEN_NOFOLLOW
+        // Keep SQLite's own pathname open from following a final-component symlink
+        // introduced after the descriptor-based permission check above.
+        flags |= SQLITE_OPEN_NOFOLLOW;
+#endif
         const int result = sqlite3_open_v2(path_.string().c_str(), &db_, flags, nullptr);
         if (result != SQLITE_OK) {
             const std::string message = db_ ? sqlite3_errmsg(db_) : "SQLite unavailable";
