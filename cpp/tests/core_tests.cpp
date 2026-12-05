@@ -464,6 +464,19 @@ void test_sqlite_history_is_transactional_idempotent_and_explicit() {
     const auto restored = driftglass::get_report(database, id);
     expect(restored.has_value() && restored->at("report_id") == id, "history get must validate and return its report");
 
+#ifndef _WIN32
+    const auto directory_alias = fs::temp_directory_path()
+        / ("driftglass-history-alias-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directory_symlink(directory, directory_alias);
+    const auto aliased_database = directory_alias / "alias.sqlite";
+    expect(driftglass::save_report(aliased_database, report) == id,
+           "history paths through a symlinked parent directory must remain usable");
+    expect(fs::exists(directory / "alias.sqlite"),
+           "the history database must be created in the resolved parent directory");
+    fs::remove(directory_alias);
+#endif
+
     expect_error([&] { (void)driftglass::list_reports(database, 0); },
                  "history limit below one must fail");
     expect_error([&] { (void)driftglass::get_report(database, "not-a-report-id"); },
