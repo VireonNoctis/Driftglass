@@ -2,8 +2,9 @@ name: Native C++ and macOS observer
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, test/macos-event-output-cleanup-2026-11-28]
 
 permissions:
   contents: read

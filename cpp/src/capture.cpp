@@ -39,7 +39,6 @@ namespace {
 constexpr std::uint32_t kMaximumDuration = 3600;
 constexpr std::uint32_t kMinimumInterval = 100;
 constexpr std::uint32_t kMaximumInterval = 10000;
-constexpr std::size_t kMaximumCaptureEvents = 250000;
 
 std::string timestamp_now() {
     const auto now = std::chrono::system_clock::now();
@@ -85,37 +84,61 @@ std::filesystem::path new_output_path(const std::filesystem::path& value, const 
     return path;
 }
 
+#if defined(__APPLE__) || defined(__linux__)
+class ScopedDescriptor {
+public:
+    explicit ScopedDescriptor(int descriptor) : descriptor_(descriptor) {}
+    ~ScopedDescriptor() {
+        if (descriptor_ >= 0) ::close(descriptor_);
+    }
+    ScopedDescriptor(const ScopedDescriptor&) = delete;
+    ScopedDescriptor& operator=(const ScopedDescriptor&) = delete;
+    int get() const { return descriptor_; }
+    int release() {
+        const int descriptor = descriptor_;
+        descriptor_ = -1;
+        return descriptor;
+    }
+
+private:
+    int descriptor_;
+};
+#endif
+
 void publish_new_file(const std::filesystem::path& destination, const std::string& content) {
 #if defined(__APPLE__) || defined(__linux__)
+    ScopedDescriptor directory(::open(destination.parent_path().c_str(), O_RDONLY | O_CLOEXEC));
+    if (directory.get() < 0) throw Error("could not open manifest output directory");
+
     std::string temporary = (destination.parent_path() / ".driftglass-manifest-XXXXXX").string();
     std::vector<char> path(temporary.begin(), temporary.end());
     path.push_back('\0');
-    const int descriptor = ::mkstemp(path.data());
-    if (descriptor < 0) throw Error("could not create temporary run manifest");
+    ScopedDescriptor descriptor(::mkstemp(path.data()));
+    if (descriptor.get() < 0) throw Error("could not create temporary run manifest");
     const std::string temp_path(path.data());
-    bool published = false;
+
     try {
-        if (::fchmod(descriptor, S_IRUSR | S_IWUSR) != 0) throw Error("could not set run manifest file permissions");
+        if (::fchmod(descriptor.get(), S_IRUSR | S_IWUSR) != 0) throw Error("could not set run manifest file permissions");
         std::size_t offset = 0;
         while (offset < content.size()) {
-            const auto written = ::write(descriptor, content.data() + offset, content.size() - offset);
+            const auto written = ::write(descriptor.get(), content.data() + offset, content.size() - offset);
             if (written < 0 && errno == EINTR) continue;
             if (written <= 0) throw Error("could not write run manifest");
             offset += static_cast<std::size_t>(written);
         }
-        if (::fsync(descriptor) != 0) throw Error("could not sync run manifest");
-        if (::close(descriptor) != 0) throw Error("could not close run manifest");
+        if (::fsync(descriptor.get()) != 0) throw Error("could not sync run manifest");
+        const int close_result = ::close(descriptor.release());
+        if (close_result != 0) throw Error("could not close run manifest");
+
         if (::link(temp_path.c_str(), destination.c_str()) != 0) {
             if (errno == EEXIST) throw Error("manifest output already exists; it was not replaced");
             throw Error("could not publish run manifest");
         }
-        published = true;
+        if (::fsync(directory.get()) != 0) throw Error("could not sync published manifest directory");
         if (::unlink(temp_path.c_str()) != 0) throw Error("manifest was published but temporary-file cleanup failed");
+        if (::fsync(directory.get()) != 0) throw Error("could not sync manifest temporary-file cleanup");
     } catch (...) {
-        if (!published) {
-            ::close(descriptor);
-            ::unlink(temp_path.c_str());
-        }
+        (void)::unlink(temp_path.c_str());
         throw;
     }
 #else
@@ -140,22 +163,6 @@ struct ObserverResult {
     std::string launch_error;
     std::string cleanup_error;
 };
-
-#if defined(__APPLE__) || defined(__linux__)
-class ScopedDescriptor {
-public:
-    explicit ScopedDescriptor(int descriptor) : descriptor_(descriptor) {}
-    ~ScopedDescriptor() {
-        if (descriptor_ >= 0) ::close(descriptor_);
-    }
-    ScopedDescriptor(const ScopedDescriptor&) = delete;
-    ScopedDescriptor& operator=(const ScopedDescriptor&) = delete;
-    int get() const { return descriptor_; }
-
-private:
-    int descriptor_;
-};
-#endif
 
 #if defined(__APPLE__)
 bool process_group_contains_only_leader(pid_t process_group, pid_t leader) {
@@ -240,7 +247,7 @@ ObserverResult run_observer(const CaptureOptions& options,
         if (!cleanup_error.empty()) cleanup_error += "; ";
         cleanup_error += message;
     };
-    const auto terminate_group = [&](std::chrono::milliseconds grace, bool leader_exited) {
+    const auto terminate_group = [&](std::chrono::milliseconds grace, [[maybe_unused]] bool leader_exited) {
         if (!dedicated_process_group) {
             append_cleanup_error("observer did not enter its dedicated process group (pid "
                 + std::to_string(child) + ", observed pgid " + std::to_string(observed_process_group) + ")");

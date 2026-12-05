@@ -230,6 +230,17 @@ function validCoverageSnapshot(overrides = {}, eventCount = 1) {
   };
 }
 
+test("rejects empty per-run event source declarations", () => {
+  const report = validReport();
+  report.coverage = {
+    baseline: validCoverageSnapshot({ event_sources: [] }, 1),
+    candidate: validCoverageSnapshot({}, 2)
+  };
+  const result = validateReportV1(report);
+  assert.equal(result.ok, false);
+  assert.match(result.message, /coverage snapshot is malformed/);
+});
+
 test("rejects behaviour event counts inconsistent with profile categories", () => {
   const report = validReport();
   report.coverage = {

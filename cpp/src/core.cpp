@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <climits>
 #include <cstdint>
 #include <cctype>
@@ -13,9 +14,11 @@
 #include <regex>
 #include <set>
 #include <sstream>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include <openssl/evp.h>
 
@@ -26,6 +29,8 @@ constexpr std::size_t kManifestLimit = 4U * 1024U * 1024U;
 constexpr std::size_t kEventStreamLimit = 64U * 1024U * 1024U;
 constexpr std::size_t kEventLineLimit = 1024U * 1024U;
 constexpr std::size_t kEventCountLimit = 250000U;
+constexpr std::size_t kJsonTokenLimit = 500000U;
+constexpr int kJsonNestingLimit = 128;
 
 const std::set<std::string> kEventCategories{
     "process", "network", "file", "system", "coverage"
@@ -643,12 +648,115 @@ std::vector<Json> match_events(
     return findings;
 }
 
+
+bool is_ascii_digit(char value) {
+    return value >= '0' && value <= '9';
+}
+
+bool has_unsafe_integer_json_number(std::string_view source) {
+    constexpr std::string_view maximum = "9007199254740991";
+
+    for (std::size_t index = 0; index < source.size();) {
+        if (source[index] == '"') {
+            ++index;
+            while (index < source.size()) {
+                if (source[index] == '\\') {
+                    index += 2U;
+                    continue;
+                }
+                if (source[index] == '"') {
+                    ++index;
+                    break;
+                }
+                ++index;
+            }
+            continue;
+        }
+
+        if (source[index] != '-' && !is_ascii_digit(source[index])) {
+            ++index;
+            continue;
+        }
+
+        const std::size_t token_start = index;
+        if (source[index] == '-') ++index;
+        if (index >= source.size() || !is_ascii_digit(source[index])) continue;
+
+        if (source[index] == '0') {
+            ++index;
+        } else {
+            while (index < source.size() && is_ascii_digit(source[index])) ++index;
+        }
+
+        bool integer_token = true;
+        if (index < source.size() && source[index] == '.') {
+            integer_token = false;
+            ++index;
+            while (index < source.size() && is_ascii_digit(source[index])) ++index;
+        }
+        if (index < source.size() && (source[index] == 'e' || source[index] == 'E')) {
+            integer_token = false;
+            ++index;
+            if (index < source.size() && (source[index] == '+' || source[index] == '-')) ++index;
+            while (index < source.size() && is_ascii_digit(source[index])) ++index;
+        }
+
+        if (!integer_token) continue;
+
+        std::size_t significant_start = token_start + (source[token_start] == '-' ? 1U : 0U);
+        while (significant_start + 1U < index && source[significant_start] == '0') {
+            ++significant_start;
+        }
+        const std::size_t digit_count = index - significant_start;
+        if (digit_count > maximum.size()) return true;
+        if (digit_count == maximum.size()
+            && source.substr(significant_start, digit_count) > maximum) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void reject_non_finite_json_numbers(const Json& value) {
+    std::vector<const Json*> pending{&value};
+    while (!pending.empty()) {
+        const Json* current = pending.back();
+        pending.pop_back();
+
+        if (current->is_number_float() && !std::isfinite(current->get<double>())) {
+            throw Error("non-finite JSON numbers are not valid");
+        }
+        if (current->is_array()) {
+            for (const auto& item : *current) pending.push_back(&item);
+        } else if (current->is_object()) {
+            for (auto item = current->begin(); item != current->end(); ++item) {
+                pending.push_back(&item.value());
+            }
+        }
+    }
+}
+
 } // namespace
 
 Json parse_json_strict(std::string_view source) {
+    if (has_unsafe_integer_json_number(source)) {
+        throw Error("integer JSON numbers must remain within the exact cross-runtime range");
+    }
+
     std::map<int, std::set<std::string>> object_keys;
+    std::size_t token_count = 0;
     bool duplicate_key = false;
     auto callback = [&](int depth, Json::parse_event_t event, Json& parsed) {
+        if ((event == Json::parse_event_t::object_start
+             || event == Json::parse_event_t::array_start)
+            && depth >= kJsonNestingLimit) {
+            throw Error("JSON nesting exceeds the 128-container limit");
+        }
+        if (++token_count > kJsonTokenLimit) {
+            throw Error("JSON exceeds the 500000-token limit");
+        }
+
         if (event == Json::parse_event_t::object_start) {
             object_keys[depth + 1].clear();
         } else if (event == Json::parse_event_t::key) {
@@ -667,6 +775,7 @@ Json parse_json_strict(std::string_view source) {
         throw Error("malformed JSON");
     }
     if (duplicate_key) throw Error("duplicate JSON object keys are not valid");
+    reject_non_finite_json_numbers(value);
     return value;
 }
 

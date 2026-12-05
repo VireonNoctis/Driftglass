@@ -410,18 +410,18 @@ Every report should identify these constraints where they apply. A report with n
 
 ---
 
-## Platform strategy
+## Platform capabilities
 
-The initial implementation should establish a narrow, testable scope before promising universal support.
+This matrix describes the collectors present in the current source tree. Experimental sampling is not a general platform-support guarantee.
 
-| Platform | Direction | Notes |
+| Platform | Current status | Verified scope and limitations |
 |---|---|---|
-| **Linux** | Initial collector target | Prototype process, network metadata, and supported file-activity sources; document kernel and permission requirements. |
-| **Windows** | Initial or early follow-up target | Evaluate supported event sources for process, network, file, and relevant persistence activity; explicitly report gaps. |
-| **macOS** | Later research target | Evaluate platform API, entitlement, signing, and distribution constraints before committing to coverage. |
-| Other platforms | Community exploration | Require a documented adapter, coverage matrix, and repeatable test suite. |
+| **Linux** | Experimental, best-effort | Rust `/proc` polling samples process stat metadata and TCP/TCP6/UDP/UDP6 socket metadata for a selected PID and observed descendants. It does not collect file activity, packet payloads, DNS queries, system configuration, or persistence changes. |
+| **macOS** | Experimental, process-only | Swift/libproc sampling observes an already-running PID and visible descendants. The C++ coordinator can invoke it when its executable path is explicitly supplied. It does not use Endpoint Security or collect network, file, system, or persistence events. |
+| **Windows** | Not implemented | No native observer or platform coverage tests are present. |
+| Other platforms | Not implemented | No native observer or platform coverage tests are present. |
 
-The order can change after prototypes. A platform should only be described as supported when its collector has tests and a published coverage statement. A successful build alone is not sufficient.
+See the [platform capability matrix](docs/platform-capabilities.md) for collection gaps, CI scope, and the evidence required before claiming broader support.
 
 ---
 

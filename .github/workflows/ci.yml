@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, test/macos-event-output-cleanup-2026-11-28]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read

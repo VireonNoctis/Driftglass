@@ -31,6 +31,19 @@ void check_sql(sqlite3* db, int code, const std::string& action) {
     if (code != SQLITE_OK && code != SQLITE_DONE && code != SQLITE_ROW) sql_error(db, action);
 }
 
+#ifndef _WIN32
+class ScopedFileDescriptor {
+public:
+    explicit ScopedFileDescriptor(int descriptor) noexcept : descriptor_(descriptor) {}
+    ~ScopedFileDescriptor() { if (descriptor_ >= 0) ::close(descriptor_); }
+    ScopedFileDescriptor(const ScopedFileDescriptor&) = delete;
+    ScopedFileDescriptor& operator=(const ScopedFileDescriptor&) = delete;
+    int get() const noexcept { return descriptor_; }
+private:
+    int descriptor_{-1};
+};
+#endif
+
 class Statement {
 public:
     Statement(sqlite3* db, const char* sql) : db_(db) {
@@ -79,6 +92,13 @@ public:
         path_ = std::filesystem::absolute(requested_path, error);
         if (error) throw Error("could not resolve history database path");
         if (path_.parent_path().empty()) path_ = std::filesystem::current_path() / path_;
+        // macOS commonly exposes temporary directories through /var, which is a
+        // symlink to /private/var. Resolve the existing parent once so SQLite's
+        // SQLITE_OPEN_NOFOLLOW protects the database leaf without rejecting a
+        // legitimate symlink in an ancestor directory.
+        const auto canonical_parent = std::filesystem::canonical(path_.parent_path(), error);
+        if (error) throw Error("could not resolve history database directory");
+        path_ = canonical_parent / path_.filename();
         if (!std::filesystem::is_directory(path_.parent_path())) {
             throw Error("history database directory does not exist");
         }
@@ -124,7 +144,36 @@ public:
         }
 #endif
 
-        const int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX;
+#ifndef _WIN32
+        int permission_flags = O_RDONLY;
+#ifdef O_CLOEXEC
+        permission_flags |= O_CLOEXEC;
+#endif
+#ifdef O_NOFOLLOW
+        permission_flags |= O_NOFOLLOW;
+#endif
+        ScopedFileDescriptor permission_file(::open(path_.c_str(), permission_flags));
+        if (permission_file.get() < 0) {
+            throw Error("could not open history database to secure its permissions");
+        }
+        struct stat secured_status {};
+        if (::fstat(permission_file.get(), &secured_status) != 0
+            || !S_ISREG(secured_status.st_mode)
+            || secured_status.st_dev != before_device_
+            || secured_status.st_ino != before_inode_) {
+            throw Error("history database path changed before its permissions could be secured");
+        }
+        if (::fchmod(permission_file.get(), S_IRUSR | S_IWUSR) != 0) {
+            throw Error("could not restrict history database permissions to its owner");
+        }
+#endif
+
+        int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX;
+#ifdef SQLITE_OPEN_NOFOLLOW
+        // Keep SQLite's own pathname open from following a final-component symlink
+        // introduced after the descriptor-based permission check above.
+        flags |= SQLITE_OPEN_NOFOLLOW;
+#endif
         const int result = sqlite3_open_v2(path_.string().c_str(), &db_, flags, nullptr);
         if (result != SQLITE_OK) {
             const std::string message = db_ ? sqlite3_errmsg(db_) : "SQLite unavailable";

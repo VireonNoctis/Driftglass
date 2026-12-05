@@ -96,6 +96,42 @@ void test_strict_json() {
                  "duplicate JSON object keys must be rejected");
     const auto value = driftglass::parse_json_strict(R"({"a":{"b":1},"c":[true,null]})");
     expect(value.at("a").at("b") == 1, "valid nested JSON should parse");
+
+    const auto safe_integer = driftglass::parse_json_strict(R"({"value":9007199254740991})");
+    expect(safe_integer.at("value") == 9007199254740991LL,
+           "the largest cross-runtime exact integer must remain accepted");
+    expect_error([] {
+        (void)driftglass::parse_json_strict(R"({"value":9007199254740992})");
+    }, "integer tokens beyond JavaScript's exact range must be rejected before conversion");
+    expect_error([] {
+        (void)driftglass::parse_json_strict(R"({"value":-9007199254740992})");
+    }, "negative integer tokens beyond JavaScript's exact range must be rejected");
+    expect_error([] {
+        (void)driftglass::parse_json_strict(R"({"value":1e400})");
+    }, "overflowed exponent values must not enter the report model");
+
+    std::string at_depth_limit;
+    for (int depth = 0; depth < 128; ++depth) at_depth_limit.push_back('[');
+    at_depth_limit.push_back('0');
+    for (int depth = 0; depth < 128; ++depth) at_depth_limit.push_back(']');
+    (void)driftglass::parse_json_strict(at_depth_limit);
+
+    std::string too_deep;
+    for (int depth = 0; depth < 129; ++depth) too_deep.push_back('[');
+    too_deep.push_back('0');
+    for (int depth = 0; depth < 129; ++depth) too_deep.push_back(']');
+    expect_error([&] { (void)driftglass::parse_json_strict(too_deep); },
+                 "JSON nesting beyond 128 containers must be rejected during parsing");
+
+    std::string too_many_tokens = "[";
+    too_many_tokens.reserve(2U + 5U * 499999U);
+    for (std::size_t index = 0; index < 499999U; ++index) {
+        if (index > 0U) too_many_tokens.push_back(',');
+        too_many_tokens += "null";
+    }
+    too_many_tokens.push_back(']');
+    expect_error([&] { (void)driftglass::parse_json_strict(too_many_tokens); },
+                 "JSON beyond the 500000-token budget must be rejected during parsing");
 }
 
 void test_event_validation() {
@@ -125,6 +161,68 @@ void test_json_schema_validation_and_custom_references() {
     expect_error([&] {
         driftglass::validate_json_schema(Json{{"label", "Driftglass"}, {"extra", true}}, schema);
     }, "custom schema additionalProperties=false must be enforced");
+
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"items", 7}}}}}
+        });
+    }, "malformed nested items schemas must be rejected even when the instance property is absent");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"additionalProperties", "invalid"}}}}}
+        });
+    }, "malformed nested additionalProperties schemas must be rejected even when the instance property is absent");
+
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{{"uniqueItems", "true"}});
+    }, "invalid keyword value types must fail even when the instance has another JSON type");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::array(), Json{{"required", "label"}});
+    }, "required must be validated even when the instance is not an object");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{{"minimum", "not-a-number"}});
+    }, "numeric schema bounds must be finite JSON numbers before instance evaluation");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"type", "telemetry_unknown"}}}}}
+        });
+    }, "unsupported type names must fail inside unused property schemas");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"pattern", "["}}}}}
+        });
+    }, "invalid regular expressions must fail inside unused property schemas");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"pattern", "^(a+)+$"}}}}}
+        });
+    }, "nested repetition and grouping must be rejected before regex evaluation");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"pattern", "plain"}}}}}
+        });
+    }, "unanchored patterns must be rejected before regex evaluation");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"format", "email"}}}}}
+        });
+    }, "unsupported formats must not be silently ignored");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"properties", {{"unused", {{"$ref", "#/$defs/missing"}}}}}
+        });
+    }, "unresolved local references must fail even when the instance property is absent");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json::object(), Json{
+            {"$defs", {{"bad~", {{"type", "string"}}}}},
+            {"properties", {{"unused", {{"$ref", "#/$defs/bad~"}}}}}
+        });
+    }, "trailing JSON Pointer escapes must be rejected");
+    expect_error([&] {
+        driftglass::validate_json_schema(Json{{"label", "present"}}, Json{
+            {"required", {"label", "label"}}
+        });
+    }, "duplicate required property names must be rejected as a malformed schema");
 
 #ifdef DRIFTGLASS_SCHEMA_SOURCE_DIR
     const auto event_schema = fs::path(DRIFTGLASS_SCHEMA_SOURCE_DIR)
@@ -349,11 +447,35 @@ void test_sqlite_history_is_transactional_idempotent_and_explicit() {
 
     expect(driftglass::save_report(database, report) == id, "history save must return the report ID");
     expect(driftglass::save_report(database, report) == id, "saving identical content must be idempotent");
+#ifndef _WIN32
+    fs::permissions(database,
+                    fs::perms::owner_read | fs::perms::owner_write
+                        | fs::perms::group_read | fs::perms::others_read,
+                    fs::perm_options::replace);
+    const auto secured_rows = driftglass::list_reports(database);
+    const auto secured_permissions = fs::status(database).permissions();
+    expect((secured_permissions & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none,
+           "opening an existing history database must remove group and other access");
+    expect(secured_rows.size() == 1, "permission hardening must preserve existing history");
+#endif
     const auto rows = driftglass::list_reports(database);
     expect(rows.size() == 1, "idempotent save must not duplicate history rows");
     expect(rows.at(0).at("report_id") == id, "history list must return the stored report");
     const auto restored = driftglass::get_report(database, id);
     expect(restored.has_value() && restored->at("report_id") == id, "history get must validate and return its report");
+
+#ifndef _WIN32
+    const auto directory_alias = fs::temp_directory_path()
+        / ("driftglass-history-alias-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directory_symlink(directory, directory_alias);
+    const auto aliased_database = directory_alias / "alias.sqlite";
+    expect(driftglass::save_report(aliased_database, report) == id,
+           "history paths through a symlinked parent directory must remain usable");
+    expect(fs::exists(directory / "alias.sqlite"),
+           "the history database must be created in the resolved parent directory");
+    fs::remove(directory_alias);
+#endif
 
     expect_error([&] { (void)driftglass::list_reports(database, 0); },
                  "history limit below one must fail");
