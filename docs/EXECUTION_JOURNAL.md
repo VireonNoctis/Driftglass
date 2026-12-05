@@ -100,3 +100,13 @@ This file records verified engineering work on the existing Driftglass pull requ
 - Verification: implementation committed to the existing PR branch. Exact-head GitHub Actions was triggered by the push and must be inspected before this change is marked VERIFIED. No local C++ build is claimed.
 - Next: inspect exact-head CI, and add/retain a focused regression for the SQLite symlink-open contract where the supported SQLite API permits deterministic verification.
 
+
+
+## 2026-12-05 — macOS SQLite no-follow path compatibility
+
+- Reverified PR #50 remained open on the existing branch before editing. The exact-head native workflow on the previous PR head compiled the C++ core and Swift observer, but the macOS C++ test suite failed in `sqlite_history` while opening the history database; the Linux C++ job passed. The failure followed the addition of SQLite's final-component `SQLITE_OPEN_NOFOLLOW` flag.
+- The macOS temporary-directory namespace commonly includes a symlinked ancestor (`/var` resolving to `/private/var`). The history store now canonicalizes the already-existing parent directory before validating/opening the final database component. The final component remains protected by the descriptor checks and SQLite no-follow flag.
+- Added a regression that opens history through a symlinked parent directory and confirms the database is created in the resolved directory.
+- Commits: `330f70b33dd1d6eea3fda3486bb0f72e9ac1a48d` (parent canonicalization), `32785261af5714fdf52a3a91513321f27eaf88e2` (regression).
+- Verification: the failing previous-head run was [47297021532](https://github.com/VireonNoctis/Driftglass/actions/runs/47297021532); its macOS Swift tests and observer build passed, C++ compile passed, but `driftglass-core-tests` failed at `sqlite_history`. The two new commits have been pushed to the existing PR branch; their exact-head Actions results must be inspected before this fix is marked VERIFIED. No local build is claimed.
+- Next: inspect the new native macOS run; if it still fails, retrieve the new exact error and do not weaken the no-follow boundary. Then continue the full schema/report/viewer audit.
