@@ -92,6 +92,13 @@ public:
         path_ = std::filesystem::absolute(requested_path, error);
         if (error) throw Error("could not resolve history database path");
         if (path_.parent_path().empty()) path_ = std::filesystem::current_path() / path_;
+        // macOS commonly exposes temporary directories through /var, which is a
+        // symlink to /private/var. Resolve the existing parent once so SQLite's
+        // SQLITE_OPEN_NOFOLLOW protects the database leaf without rejecting a
+        // legitimate symlink in an ancestor directory.
+        const auto canonical_parent = std::filesystem::canonical(path_.parent_path(), error);
+        if (error) throw Error("could not resolve history database directory");
+        path_ = canonical_parent / path_.filename();
         if (!std::filesystem::is_directory(path_.parent_path())) {
             throw Error("history database directory does not exist");
         }
